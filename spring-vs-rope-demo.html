@@ -296,7 +296,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
     推导（剪断瞬间）：A 球弹簧<b>形变不能突变</b>，弹力仍为 mg，合力为 0，<b>a<sub>A</sub> = 0</b>；B 球绳<b>张力立即消失</b>，只受重力，<b>a<sub>B</sub> = g</b>。<br>
     判断：剪断瞬间 B 球立即自由落体而 A 球暂不下坠，故 <b>B 球先落地</b>；t<sub>B</sub> = √(2h/g)（与质量无关）。<br>
     推导（随后运动）：弹簧随 A 球整体下落，在共落参考系中 A 相对平衡位置做<b>阻尼简谐振荡</b>，弹力在 mg 附近周期性变化，A 球下坠被延迟并伴随时快时慢。<br>
-    判断：阻尼比 ζ 越小振荡越明显、下落摆动越大；刚度 k 越大振荡越快、A 球越接近自由落体。
+    判断：阻尼比 ζ 越小振荡越明显、下落摆动越大；刚度 k 越大振荡越快、A 球越接近自由落体。<br>
+    动画说明：剪断后只有余下的那一段弹簧/绳子随球一起下落（弹簧长度随形变变化，绳子松弛下垂），悬点上仅保留剪断残头。
   </div>
 </section>
 
@@ -343,11 +344,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
         aA = $('aA'), bA = $('bA'), aX = $('aX'),
         aS = $('aS'), bS = $('bS'), dsNum = $('dsNum');
 
-  const MASS = 1;
-  const SPRING_NATURAL_M = 1.0;
-  const PIVOT_Y = 56;
-  const GROUND_Y = 486;
-  const BALL_R = 16;
+  const CUT_STUB_PX = 15;    // 剪断后残留在悬点上的短头（880 设计稿像素）
 
   let params = { h: 7, k: 25, m: 1, zeta: 0.12, g: 10, speed: 0.5 };
   let sysA = { y: 0, vy: 0, ay: 0, stretch: 0, stretchV: 0, landTime: null, landed: false };
@@ -355,25 +352,94 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   let time = 0, running = false, paused = false;
   let phase = 'idle';
   let cutFlash = 0, cutStartTime = 0;
-  let trace = [];
-
-  function getSceneWidth() { return cv.clientWidth || 880; }
-
-  function ballAx() { return getSceneWidth() * 0.33; }
-  function ballBx() { return getSceneWidth() * 0.67; }
-  function groundPx() { return GROUND_Y; }
-  function ballPxY(h) { return GROUND_Y - h * pixPerM(); }
-  function pixPerM() { return (GROUND_Y - PIVOT_Y - 40) / params.h; }
+  let trace = [], nextTraceTime = 0;
+  let tLandA = null, landCacheKey = '';
 
   function computeEquilibriumA() { return params.m * params.g / params.k; }
-  function computeDamping() { return 2 * params.zeta * Math.sqrt(params.k * params.m); }
+
+  // 剪断后 A 球（弹簧约束）的阻尼简谐解析解，t 为剪断后经过的时间
+  function springState(t) {
+    const x0 = computeEquilibriumA();
+    const om = Math.sqrt(params.k / params.m);
+    const z = params.zeta;
+    const wd = om * Math.sqrt(Math.max(1e-9, 1 - z * z));
+    const e = Math.exp(-z * om * t);
+    const c = Math.cos(wd * t), s = Math.sin(wd * t);
+    const stretch = x0 * e * (c + (z * om / wd) * s);        // 形变（相对自然长度）
+    const stretchV = -x0 * e * (om * om / wd) * s;           // d(形变)/dt
+    const accS = x0 * om * om * e * ((z * om / wd) * s - c); // d²(形变)/dt²
+    return {
+      stretch: stretch,
+      stretchV: stretchV,
+      y: params.h - 0.5 * params.g * t * t + (x0 - stretch),
+      vy: params.g * t + stretchV,
+      ay: params.g + accS
+    };
+  }
+
+  // A 球落地时刻：自由落体叠加振荡后，求第一个 y = 0 的根
+  function landingTimeA() {
+    const key = [params.h, params.k, params.m, params.zeta].join('|');
+    if (landCacheKey === key) return tLandA;
+    let root = null;
+    const scan = 0.002;
+    for (let t = scan; t <= 20; t += scan) {
+      if (springState(t).y <= 0) {
+        let lo = t - scan, hi = t;
+        for (let i = 0; i < 40; i++) {
+          const mid = (lo + hi) / 2;
+          if (springState(mid).y > 0) lo = mid; else hi = mid;
+        }
+        root = (lo + hi) / 2;
+        break;
+      }
+    }
+    landCacheKey = key; tLandA = root;
+    return root;
+  }
+
+  // 由“剪断后时间”一次性给出两球状态（解析解，与帧率/倍速无关）
+  function sampleAt(tAfter) {
+    const t = Math.max(0, tAfter);
+    const tBland = Math.sqrt(2 * params.h / params.g);
+    const tAland = landingTimeA();
+    const tA = (tAland === null) ? t : Math.min(t, tAland);
+    const tB = Math.min(t, tBland);
+    const a = springState(tA);
+    const aLanded = tAland !== null && t >= tAland - 1e-9;
+    const bLanded = t >= tBland - 1e-9;
+    return {
+      a: {
+        y: Math.max(0, a.y),
+        vy: aLanded ? 0 : a.vy,
+        ay: aLanded ? 0 : a.ay,
+        stretch: a.stretch, stretchV: a.stretchV,
+        landed: aLanded, landTime: tAland
+      },
+      b: {
+        y: Math.max(0, params.h - 0.5 * params.g * tB * tB),
+        vy: bLanded ? 0 : params.g * tB,
+        ay: bLanded ? 0 : params.g,
+        landed: bLanded, landTime: tBland
+      }
+    };
+  }
+
+  function applyState(s) {
+    sysA.y = s.a.y; sysA.vy = s.a.vy; sysA.ay = s.a.ay;
+    sysA.stretch = s.a.stretch; sysA.stretchV = s.a.stretchV;
+    sysA.landed = s.a.landed; sysA.landTime = s.a.landTime;
+    sysB.y = s.b.y; sysB.vy = s.b.vy; sysB.ay = s.b.ay;
+    sysB.landed = s.b.landed; sysB.landTime = s.b.landTime;
+  }
 
   function reset() {
     running = false; paused = false; phase = 'idle'; time = 0;
-    cutFlash = 0; cutStartTime = 0; trace = [];
-    var x0 = computeEquilibriumA();
-    sysA.stretch = x0; sysA.stretchV = 0;
+    cutFlash = 0; cutStartTime = 0; trace = []; nextTraceTime = 0;
+    tLandA = null; landCacheKey = '';
+    // 剪断前两球静止悬挂：速度、加速度均为 0（B 球张力与重力平衡）
     sysA.y = params.h; sysA.vy = 0; sysA.ay = 0;
+    sysA.stretch = computeEquilibriumA(); sysA.stretchV = 0;
     sysA.landTime = null; sysA.landed = false;
     sysB.y = params.h; sysB.vy = 0; sysB.ay = 0;
     sysB.landTime = null; sysB.landed = false;
@@ -383,44 +449,27 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
     drawAll();
   }
 
+  // 图像采样：固定 0.01 s 步长，避免帧率影响曲线平滑度
+  function recordTrace() {
+    const dtSample = 0.01;
+    while (nextTraceTime <= time + 1e-9) {
+      const s = sampleAt(nextTraceTime - cutStartTime);
+      trace.push([nextTraceTime, s.a.vy, s.b.vy, s.a.y, s.b.y]);
+      nextTraceTime += dtSample;
+    }
+    if (trace.length > 5000) trace.splice(0, trace.length - 4500);
+  }
+
   function step(dt) {
     if (!running || paused) return;
     time += dt;
 
-    if (sysB.y > 0) {
-      sysB.vy += params.g * dt;
-      sysB.y -= sysB.vy * dt;
-      sysB.ay = params.g;
-      if (sysB.y <= 0) {
-        sysB.y = 0; sysB.vy = 0; sysB.ay = 0;
-        if (sysB.landTime === null) { sysB.landTime = time; sysB.landed = true; }
-      }
-    }
-
-    if (sysA.y > 0) {
-      var x0 = computeEquilibriumA();
-      var cD = computeDamping();
-      var axS = -(params.k / params.m) * sysA.stretch - (cD / params.m) * sysA.stretchV;
-      sysA.stretchV += axS * dt;
-      sysA.stretch += sysA.stretchV * dt;
-      var tFall = time - cutStartTime;
-      var yFree = params.h - 0.5 * params.g * tFall * tFall;
-      var yA = yFree + (x0 - sysA.stretch);
-      sysA.y = Math.max(0, yA);
-      sysA.vy = Math.max(0, params.g * tFall - sysA.stretchV);
-      sysA.ay = params.g + axS;
-      if (yA <= 0) {
-        sysA.y = 0; sysA.vy = 0; sysA.ay = 0;
-        if (sysA.landTime === null) { sysA.landTime = time; sysA.landed = true; }
-      }
-    }
-
-    trace.push([time, sysA.vy, sysB.vy, sysA.y, sysB.y]);
-    if (trace.length > 4000) trace.splice(0, trace.length - 3600);
-
-    if (cutFlash > 0) cutFlash = Math.max(0, cutFlash - dt * 2);
-
-    if (sysA.landed && sysB.landed) {
+    let s = sampleAt(time - cutStartTime);
+    if (s.a.landed && s.b.landed) {
+      // 收尾：把时间对齐到较晚的落地时刻，避免多跑半帧
+      const tEnd = Math.max(s.a.landTime || 0, s.b.landTime || 0);
+      time = cutStartTime + tEnd;
+      s = sampleAt(tEnd);
       phase = 'done';
       running = false;
       startBtn.disabled = true;
@@ -428,6 +477,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
       pauseBtn.disabled = true;
       setSliders(false);
     }
+    applyState(s);
+    recordTrace();
+
+    if (cutFlash > 0) cutFlash = Math.max(0, cutFlash - dt * 2);
   }
 
   function drawAll() {
@@ -453,75 +506,114 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
     }
   }
 
+  // 弹簧：从自由端/悬点到球顶的折线示意
+  function drawSpring(ax, yTop, yBot) {
+    const len = yBot - yTop;
+    if (len <= 2) return;
+    const amp = Math.min(7, Math.max(2, len * 0.09));
+    const turns = Math.max(2, Math.min(16, Math.round(len / 9)));
+    const head = Math.min(4, len * 0.15);
+    const usable = Math.max(1, len - head * 2);
+    ctx.strokeStyle = '#0ea5e9';
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(ax, yTop);
+    ctx.lineTo(ax, yTop + head);
+    for (let i = 0; i < turns; i++) {
+      const yMid = yTop + head + usable * (i + 0.5) / turns;
+      const yEnd = yTop + head + usable * (i + 1) / turns;
+      ctx.lineTo(ax + (i % 2 === 0 ? amp : -amp), yMid);
+      ctx.lineTo(ax, yEnd);
+    }
+    ctx.lineTo(ax, yBot);
+    ctx.stroke();
+  }
+
+  // 绳子：拉直；剪断后余下的绳松弛，画成轻微波浪
+  function drawRope(ax, yTop, yBot, slack) {
+    const len = yBot - yTop;
+    if (len <= 1) return;
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(ax, yTop);
+    if (!slack) {
+      ctx.lineTo(ax, yBot);
+    } else {
+      const amp = Math.min(5, len / 14);
+      const N = 20;
+      for (let i = 1; i <= N; i++) {
+        const f = i / N;
+        ctx.lineTo(ax + Math.sin(f * Math.PI * 2) * amp * (0.45 + 0.55 * f), yTop + len * f);
+      }
+    }
+    ctx.stroke();
+  }
+
   function drawScene() {
     const w = cv.clientWidth || 880;
-    const h = cv.clientHeight || 520;
-    const pix = (GROUND_Y - PIVOT_Y - 40) / params.h;
+    const k = w / 880;                       // 以 880×520 设计稿等比缩放，适配窄屏
+    const gY = 486 * k;                      // 地面
+    const pY = 56 * k;                       // 悬点
+    const ballR = Math.max(9, 16 * k);       // 球半径（窄屏保底 9px）
+    const hangPx = 96 * k;                   // 悬点 → 球心的静止距离
+    const restLen = hangPx - ballR;          // 悬点 → 球顶
+    const stub = CUT_STUB_PX * k;            // 剪断后残留在悬点上的短头
+    const pix = (gY - ballR - pY - hangPx) / params.h;
     const axA = w * 0.33, axB = w * 0.67;
-    const gY = GROUND_Y;
 
     ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(40, gY); ctx.lineTo(w - 40, gY); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(40 * k, gY); ctx.lineTo(w - 40 * k, gY); ctx.stroke();
     ctx.strokeStyle = '#e5e7eb';
     ctx.lineWidth = 1;
-    for (let x = 44; x < w - 40; x += 14) {
-      ctx.beginPath(); ctx.moveTo(x, gY); ctx.lineTo(x - 8, gY + 10); ctx.stroke();
+    for (let x = 44 * k; x < w - 40 * k; x += Math.max(9, 14 * k)) {
+      ctx.beginPath(); ctx.moveTo(x, gY); ctx.lineTo(x - 8 * k, gY + 10 * k); ctx.stroke();
     }
 
     ctx.strokeStyle = '#475569';
     ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(axA - 36, PIVOT_Y); ctx.lineTo(axA + 36, PIVOT_Y); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(axB - 36, PIVOT_Y); ctx.lineTo(axB + 36, PIVOT_Y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(axA - 36 * k, pY); ctx.lineTo(axA + 36 * k, pY); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(axB - 36 * k, pY); ctx.lineTo(axB + 36 * k, pY); ctx.stroke();
     ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(axA - 26, PIVOT_Y); ctx.lineTo(axA, PIVOT_Y - 16); ctx.lineTo(axA + 26, PIVOT_Y); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(axB - 26, PIVOT_Y); ctx.lineTo(axB, PIVOT_Y - 16); ctx.lineTo(axB + 26, PIVOT_Y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(axA - 26 * k, pY); ctx.lineTo(axA, pY - 16 * k); ctx.lineTo(axA + 26 * k, pY); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(axB - 26 * k, pY); ctx.lineTo(axB, pY - 16 * k); ctx.lineTo(axB + 26 * k, pY); ctx.stroke();
 
     [axA, axB].forEach(ax => {
       ctx.fillStyle = '#475569';
-      ctx.beginPath(); ctx.arc(ax, PIVOT_Y, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(ax, pY, Math.max(3, 4 * k), 0, Math.PI * 2); ctx.fill();
     });
 
-    var ballAy = gY - sysA.y * pix;
-    var ballBy = gY - sysB.y * pix;
+    var ballAy = gY - ballR - sysA.y * pix;
+    var ballBy = gY - ballR - sysB.y * pix;
+    var ballTopA = ballAy - ballR;
+    var ballTopB = ballBy - ballR;
+    var cut = phase !== 'idle';
 
-    var springLenPx = (SPRING_NATURAL_M + sysA.stretch) * pix;
-    var springTop = Math.max(ballAy - springLenPx, PIVOT_Y + 16);
+    if (!cut) {
+      drawSpring(axA, pY, ballTopA);
+      drawRope(axB, pY, ballTopB, false);
+    } else {
+      // 剪断后：悬点上只留一小段残头，其余弹簧/绳子随球一起下落
+      drawSpring(axA, pY, pY + stub);
+      drawRope(axB, pY, pY + stub, false);
 
-    ctx.strokeStyle = '#94a3b8';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(axA, PIVOT_Y); ctx.lineTo(axA, springTop); ctx.stroke();
+      var x0 = computeEquilibriumA();
+      var springLen = Math.max(22 * k, restLen + (sysA.stretch - x0) * pix);
+      drawSpring(axA, ballTopA - springLen, ballTopA);
 
-    var N = Math.max(8, Math.round((ballAy - springTop) / 6));
-    var coilH = 6;
-    ctx.strokeStyle = '#0ea5e9';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(axA, springTop);
-    var margin = 8;
-    var startY = springTop + margin;
-    var endY = ballAy - 8;
-    ctx.lineTo(axA, startY);
-    for (var i = 0; i < N; i++) {
-      var t0 = i / N, t1 = (i + 1) / N;
-      var y0 = startY + (endY - startY) * t0;
-      var y1 = startY + (endY - startY) * t1;
-      ctx.lineTo(axA + (i % 2 === 0 ? coilH : -coilH), (y0 + y1) / 2);
-      ctx.lineTo(axA, y1);
+      // 绳不可伸长：剪断后余下的绳随球自由下落并保持松弛
+      drawRope(axB, ballTopB - restLen, ballTopB, true);
     }
-    ctx.lineTo(axA, ballAy - 8);
-    ctx.stroke();
-
-    ctx.strokeStyle = '#94a3b8';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(axB, PIVOT_Y); ctx.lineTo(axB, ballBy - BALL_R); ctx.stroke();
 
     if (sysA.landed) {
       ctx.fillStyle = '#16a34a';
     } else {
       ctx.fillStyle = '#0284c7';
     }
-    ctx.beginPath(); ctx.arc(axA, ballAy, BALL_R, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(axA, ballAy, ballR, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = '#ffffff';
     ctx.font = sceneFont(13, true);
@@ -533,7 +625,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
     } else {
       ctx.fillStyle = '#dc2626';
     }
-    ctx.beginPath(); ctx.arc(axB, ballBy, BALL_R, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(axB, ballBy, ballR, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = '#ffffff';
     ctx.font = sceneFont(13, true);
@@ -544,24 +636,25 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
       ctx.strokeStyle = 'rgba(100,116,139,0.5)';
       ctx.lineWidth = 1;
       ctx.setLineDash([5, 5]);
-      ctx.beginPath(); ctx.moveTo(60, ballAy); ctx.lineTo(w - 60, ballAy); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(60 * k, ballAy); ctx.lineTo(w - 60 * k, ballAy); ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = '#6b7280';
       ctx.font = sceneFont(10);
-      ctx.textAlign = 'left';
-      ctx.fillText('两球等高 h=' + params.h.toFixed(1) + 'm', 64, ballAy - 8);
+      ctx.textAlign = 'center';
+      ctx.fillText('两球等高 h=' + params.h.toFixed(1) + 'm', (axA + axB) / 2, ballAy + 16 * k);
     }
 
     if (cutFlash > 0) {
       ctx.save();
       ctx.globalAlpha = cutFlash;
-      ctx.fillStyle = 'rgba(217,119,6,0.6)';
-      ctx.beginPath(); ctx.arc((axA + axB) / 2, PIVOT_Y + 20, 18, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#d97706'; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.moveTo(axA - 12, PIVOT_Y + 10); ctx.lineTo(axA + 4, PIVOT_Y + 26); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(axA + 12, PIVOT_Y + 10); ctx.lineTo(axA - 4, PIVOT_Y + 26); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(axB - 12, PIVOT_Y + 10); ctx.lineTo(axB + 4, PIVOT_Y + 26); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(axB + 12, PIVOT_Y + 10); ctx.lineTo(axB - 4, PIVOT_Y + 26); ctx.stroke();
+      [axA, axB].forEach(ax => {
+        const cy = pY + stub + 3 * k;
+        ctx.strokeStyle = '#d97706';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(ax, pY + 6 * k, Math.max(7, 11 * k), 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(ax - 7 * k, cy - 4 * k); ctx.lineTo(ax + 7 * k, cy + 8 * k); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(ax + 7 * k, cy - 4 * k); ctx.lineTo(ax - 7 * k, cy + 8 * k); ctx.stroke();
+      });
       ctx.restore();
     }
 
@@ -569,20 +662,20 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
       ctx.fillStyle = '#16a34a';
       ctx.font = sceneFont(11);
       ctx.textAlign = 'center';
-      ctx.fillText('A 落地 t=' + sysA.landTime.toFixed(2) + 's', axA, gY + 22);
+      ctx.fillText('A 落地 t=' + sysA.landTime.toFixed(2) + 's', axA, gY + 18 * k);
     }
     if (sysB.landed) {
       ctx.fillStyle = '#16a34a';
       ctx.font = sceneFont(11);
       ctx.textAlign = 'center';
-      ctx.fillText('B 落地 t=' + sysB.landTime.toFixed(2) + 's', axB, gY + 22);
+      ctx.fillText('B 落地 t=' + sysB.landTime.toFixed(2) + 's', axB, gY + 18 * k);
     }
 
     ctx.fillStyle = '#6b7280';
     ctx.font = sceneFont(11);
     ctx.textAlign = 'center';
-    ctx.fillText('A · 弹簧悬挂', axA, PIVOT_Y - 24);
-    ctx.fillText('B · 绳子悬挂', axB, PIVOT_Y - 24);
+    ctx.fillText('A · 弹簧悬挂', axA, pY - 24 * k);
+    ctx.fillText('B · 绳子悬挂', axB, pY - 24 * k);
   }
 
   function niceCeil(v) {
@@ -606,7 +699,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
     const padL = 46, padR = 14, padT = 18, padB = 26;
     const gW = w - padL - padR, gH = h - padT - padB;
     if (gW < 40 || gH < 40) return;
-    const tWin = 10;
+    const tWin = cfg.tWin || 4;
     const tAxEnd = Math.max(tWin, time);
     const tStart = tAxEnd - tWin;
     const px = t => padL + (t - tStart) / tWin * gW;
@@ -631,11 +724,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
       cx.fillText((i * yS).toFixed(yD), padL - 6, y + 3);
     }
     cx.textAlign = 'center';
-    for (let tt = Math.ceil(tStart / 2) * 2; tt <= tAxEnd + 1e-9; tt += 2) {
+    const xS = niceStep(tWin), xD = tickDec(xS);
+    for (let i = Math.ceil(tStart / xS - 1e-9); i <= Math.floor(tAxEnd / xS + 1e-9); i++) {
+      const tt = i * xS;
       const x = px(tt);
       cx.strokeStyle = 'rgba(31,41,55,0.08)';
       cx.beginPath(); cx.moveTo(x, padT); cx.lineTo(x, padT + gH); cx.stroke();
-      cx.fillText(tt.toFixed(0), x, padT + gH + 15);
+      cx.fillText(tt.toFixed(xD), x, padT + gH + 15);
     }
     cx.strokeStyle = '#94a3b8';
     cx.lineWidth = 1;
@@ -668,7 +763,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
       cx.stroke();
     });
 
-    if (cfg.curY !== undefined) {
+    if (typeof cfg.curY === 'number' && isFinite(cfg.curY)) {
       cx.fillStyle = '#d97706';
       cx.beginPath();
       cx.arc(px(time), py(cfg.curY), 3.5, 0, Math.PI * 2);
@@ -677,10 +772,19 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
     cx.restore();
   }
 
+  // 图像时间窗按本次运动总时长自适应（默认参数下全程约 1.3 s）
+  function chartWindow() {
+    const tA = landingTimeA();
+    const tB = Math.sqrt(2 * params.h / params.g);
+    const tEnd = Math.max(tB, tA === null ? 0 : tA);
+    return Math.max(1.5, Math.ceil((tEnd + 0.4) * 4) / 4);
+  }
+
   function drawVT() {
-    const ptsA = trace.map(([t, v]) => [t, v]);
-    const ptsB = trace.map(([t, , v]) => [t, v]);
-    const tEnd = Math.max(10, time);
+    const tAland = landingTimeA();
+    const tBland = Math.sqrt(2 * params.h / params.g);
+    const ptsA = trace.filter(([t]) => tAland === null || t <= tAland + 1e-9).map(([t, v]) => [t, v]);
+    const ptsB = trace.filter(([t]) => t <= tBland + 1e-9).map(([t, , v]) => [t, v]);
     drawTimeChart(vtCv, vtCtx, {
       series: [
         { pts: ptsA, color: '#0284c7', width: 2 },
@@ -688,13 +792,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
       ],
       shadePts: true,
       yLabel: 'v/(m/s)',
-      curY: sysA.vy
+      curY: sysA.landed ? null : sysA.vy,
+      tWin: chartWindow()
     });
   }
 
   function drawST() {
-    const ptsA = trace.map(([t, , , s]) => [t, params.h - s]);
-    const ptsB = trace.map(([t, , , , s]) => [t, params.h - s]);
+    const tAland = landingTimeA();
+    const tBland = Math.sqrt(2 * params.h / params.g);
+    const ptsA = trace.filter(([t]) => tAland === null || t <= tAland + 1e-9).map(([t, , , s]) => [t, params.h - s]);
+    const ptsB = trace.filter(([t]) => t <= tBland + 1e-9).map(([t, , , , s]) => [t, params.h - s]);
     drawTimeChart(stCv, stCtx, {
       series: [
         { pts: ptsA, color: '#0284c7', width: 2 },
@@ -702,20 +809,26 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
       ],
       shadePts: true,
       yLabel: 's/m',
-      curY: params.h - sysA.y
+      curY: params.h - sysA.y,
+      tWin: chartWindow()
     });
+  }
+
+  // 避免出现 "-0.00" 这类浮点负零显示
+  function num(v, d) {
+    return (Math.abs(v) < Math.pow(10, -d) / 2 ? 0 : v).toFixed(d);
   }
 
   function updateHud() {
     tNum.textContent = time.toFixed(2) + ' s';
-    aV.textContent = sysA.vy.toFixed(2) + ' m/s';
-    bV.textContent = sysB.vy.toFixed(2) + ' m/s';
-    aA.textContent = sysA.ay.toFixed(2) + ' m/s²';
-    bA.textContent = sysB.ay.toFixed(2) + ' m/s²';
-    aX.textContent = sysA.stretch.toFixed(3) + ' m';
-    aS.textContent = (params.h - sysA.y).toFixed(2) + ' m';
-    bS.textContent = (params.h - sysB.y).toFixed(2) + ' m';
-    dsNum.textContent = Math.abs(sysA.y - sysB.y).toFixed(2) + ' m';
+    aV.textContent = num(sysA.vy, 2) + ' m/s';
+    bV.textContent = num(sysB.vy, 2) + ' m/s';
+    aA.textContent = num(sysA.ay, 2) + ' m/s²';
+    bA.textContent = num(sysB.ay, 2) + ' m/s²';
+    aX.textContent = num(sysA.stretch, 3) + ' m';
+    aS.textContent = num(params.h - sysA.y, 2) + ' m';
+    bS.textContent = num(params.h - sysB.y, 2) + ' m';
+    dsNum.textContent = num(Math.abs(sysA.y - sysB.y), 2) + ' m';
   }
 
   function setSliders(dis) {
@@ -782,6 +895,43 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
     drawAll();
     requestAnimationFrame(loop);
   }
+
+  // 自动化测试钩子（阶段 6 规范）：读状态 / 注入参数 / 手动步进 / 复位
+  window.__PHYSICS_TEST__ = {
+    getEngineState() {
+      return {
+        time: time,
+        phase: phase,
+        params: { h: params.h, k: params.k, m: params.m, zeta: params.zeta, g: params.g },
+        a: {
+          y: sysA.y, vy: sysA.vy, ay: sysA.ay,
+          stretch: sysA.stretch, landed: sysA.landed, landTime: sysA.landTime
+        },
+        b: {
+          y: sysB.y, vy: sysB.vy, ay: sysB.ay,
+          landed: sysB.landed, landTime: sysB.landTime
+        }
+      };
+    },
+    setParameters(p) {
+      if (p.h !== undefined) { elH.value = p.h; params.h = +elH.value; }
+      if (p.k !== undefined) { elK.value = p.k; params.k = +elK.value; }
+      if (p.m !== undefined) { elM.value = p.m; params.m = +elM.value; }
+      if (p.zeta !== undefined) { elC.value = p.zeta; params.zeta = +elC.value; }
+      if (p.g !== undefined) params.g = p.g;
+      reset();
+    },
+    step(dt) {
+      if (phase === 'idle') { phase = 'run'; cutStartTime = time; cutFlash = 1; }
+      const wasRunning = running, wasPaused = paused;
+      running = true; paused = false;
+      step(dt);
+      running = phase === 'run' ? wasRunning : running;
+      paused = wasPaused;
+      drawAll();
+    },
+    reset() { reset(); }
+  };
 
   fit(cv); fit(vtCv); fit(stCv);
   refreshParams();
