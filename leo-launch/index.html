@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="地球近地轨道卫星发射动画演示：实时速度、完整轨迹、火箭分离与卫星入轨。">
+  <meta name="theme-color" content="#060b16">
+  <title>近地轨道 · 发射任务演示</title>
+  <style>
+    :root{color-scheme:dark;--bg:#060b16;--panel:rgba(13,23,40,.76);--line:rgba(139,172,218,.16);--text:#eef5ff;--muted:#8293ad;--cyan:#62e8ff;--blue:#4d8dff;--orange:#ffb26b;--green:#77f0bb}
+    *{box-sizing:border-box}
+    html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-family:Inter,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+    body{overflow-x:hidden;background:radial-gradient(ellipse at 72% 35%,#102343 0,transparent 48%),radial-gradient(ellipse at 8% 100%,#10233b 0,transparent 45%),#060b16}
+    button,input{font:inherit}
+    button{color:inherit}
+    .app{width:min(1480px,100%);margin:auto;padding:28px 34px 24px;min-height:100vh;display:flex;flex-direction:column}
+    header{display:flex;align-items:center;justify-content:space-between;gap:24px;position:relative;z-index:3}
+    .brand{display:flex;align-items:center;gap:15px}
+    .mark{width:43px;height:43px;border:1px solid rgba(98,232,255,.35);border-radius:50%;display:grid;place-items:center;position:relative;box-shadow:inset 0 0 18px rgba(98,232,255,.08)}
+    .mark:before{content:"";width:22px;height:22px;border:1px solid var(--cyan);border-radius:50%;transform:rotate(-28deg) scaleY(.42)}
+    .mark:after{content:"";position:absolute;width:5px;height:5px;background:var(--cyan);border-radius:50%;top:8px;right:7px;box-shadow:0 0 10px var(--cyan)}
+    .eyebrow{font-size:10px;letter-spacing:.26em;color:var(--cyan);font-weight:700;text-transform:uppercase}
+    h1{font-size:clamp(19px,2vw,26px);margin:5px 0 0;letter-spacing:.06em;font-weight:600}
+    .mission{display:flex;align-items:center;gap:18px;color:var(--muted);font-size:11px;letter-spacing:.12em}
+    .live{display:flex;align-items:center;gap:8px;color:#c9d7eb}
+    .dot{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);animation:pulse 2s infinite}
+    @keyframes pulse{50%{opacity:.4}}
+    .mission-id{padding-left:18px;border-left:1px solid var(--line)}
+    main{display:grid;grid-template-columns:280px minmax(0,1fr);gap:22px;flex:1;min-height:600px;margin-top:24px}
+    .sidebar{display:flex;flex-direction:column;gap:14px;position:relative;z-index:2;min-width:0}
+    .card{border:1px solid var(--line);background:linear-gradient(145deg,rgba(19,32,53,.82),rgba(8,16,29,.78));border-radius:14px;padding:20px;backdrop-filter:blur(16px);min-width:0}
+    .label{font-size:10px;letter-spacing:.18em;color:var(--muted);font-weight:600;text-transform:uppercase}
+    .speed-value{font-variant-numeric:tabular-nums;font-size:62px;line-height:1.05;letter-spacing:-.055em;margin-top:13px;font-weight:300}
+    .speed-value small{font-size:15px;letter-spacing:0;color:var(--muted);margin-left:9px;font-weight:400}
+    .gauge{height:5px;background:#1b2a40;border-radius:5px;margin:20px 0 9px;overflow:hidden}
+    .gauge-fill{height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--cyan));box-shadow:0 0 12px var(--cyan);border-radius:5px}
+    .gauge-ticks{display:flex;justify-content:space-between;font-size:9px;color:#60738f;font-variant-numeric:tabular-nums}
+    .telemetry{display:grid;grid-template-columns:1fr 1fr;gap:17px 10px;margin-top:19px;padding-top:18px;border-top:1px solid var(--line)}
+    .telemetry strong{display:block;font-size:20px;font-weight:500;margin-top:6px;font-variant-numeric:tabular-nums}
+    .telemetry strong small{font-size:10px;color:var(--muted);font-weight:400;margin-left:3px}
+    .stage-head{display:flex;align-items:center;justify-content:space-between}
+    .stage-count{font-size:11px;color:var(--cyan);font-variant-numeric:tabular-nums}
+    .stage-title{font-size:21px;margin:14px 0 7px;font-weight:500}
+    .stage-desc{font-size:12px;line-height:1.75;color:var(--muted);min-height:43px;margin:0}
+    .node-log{display:grid;gap:7px;margin-top:16px}
+    .node-row{display:grid;grid-template-columns:23px minmax(0,1fr) auto;gap:9px;align-items:center;padding:6px 7px;border:1px solid transparent;border-radius:8px;color:#60738f;transition:.3s;min-width:0}
+    .node-row.recorded{color:#dce8f5;border-color:rgba(98,232,255,.13);background:rgba(98,232,255,.035)}
+    .node-row.current{border-color:rgba(98,232,255,.34);background:rgba(98,232,255,.07)}
+    .node-letter{width:22px;height:22px;border:1px solid #40516b;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:600;flex:none;transition:.3s}
+    .node-row.recorded .node-letter{border-color:var(--cyan);color:var(--cyan);box-shadow:0 0 9px rgba(98,232,255,.18)}
+    .node-name{font-size:11px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .node-meta{font-size:8px;color:#60738f;margin-top:2px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .node-speed{font-size:13px;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+    .node-speed small{font-size:8px;color:var(--muted);margin-left:2px}
+    .note{margin-top:auto;font-size:10px;line-height:1.7;color:#5d6f89;padding:0 5px}
+    .viewport{position:relative;border:1px solid var(--line);border-radius:16px;overflow:hidden;min-height:570px;background:radial-gradient(ellipse at 55% 55%,rgba(20,48,89,.28),rgba(5,10,20,.15) 60%)}
+    canvas{display:block;width:100%;height:100%;position:absolute;inset:0}
+    .view-top{position:absolute;top:20px;left:22px;right:22px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;z-index:2}
+    .view-title{font-size:10px;letter-spacing:.18em;color:#8fa5c2}
+    .view-sub{font-size:11px;color:#506785;margin-top:7px}
+    .coords{text-align:right;font-size:10px;line-height:1.8;color:#607894;font-variant-numeric:tabular-nums;letter-spacing:.08em}
+    .event{position:absolute;left:50%;top:23%;transform:translate(-50%,-10px);padding:11px 19px;border:1px solid rgba(98,232,255,.4);border-radius:30px;background:rgba(7,19,34,.86);box-shadow:0 0 30px rgba(57,167,255,.14);font-size:12px;letter-spacing:.08em;opacity:0;transition:.4s;pointer-events:none;z-index:3;white-space:nowrap}
+    .event.show{opacity:1;transform:translate(-50%,0)}
+    .event b{color:var(--cyan);font-weight:500}
+    .legend{position:absolute;left:22px;bottom:22px;display:flex;gap:18px;color:#7186a2;font-size:10px;pointer-events:none}
+    .legend span{display:flex;align-items:center;gap:7px}
+    .legend i{width:18px;height:2px;background:var(--cyan);box-shadow:0 0 6px rgba(98,232,255,.6)}
+    .legend .planned{height:0;border-top:1px dashed #54718e;background:none;box-shadow:none}
+    .controls{position:relative;z-index:4;margin-top:15px;border:1px solid var(--line);border-radius:14px;background:rgba(11,20,35,.78);padding:16px 19px;display:flex;align-items:center;gap:18px}
+    .play{width:43px;height:43px;border-radius:50%;border:1px solid rgba(98,232,255,.4);background:rgba(98,232,255,.1);display:grid;place-items:center;cursor:pointer;flex:none;transition:.2s}
+    .play:hover{background:rgba(98,232,255,.2);box-shadow:0 0 18px rgba(98,232,255,.12)}
+    .play svg{width:16px;height:16px;fill:var(--cyan)}
+    .timeline{flex:1;min-width:60px}
+    .timeline-labels{display:flex;justify-content:space-between;font-size:9px;color:#627891;margin-bottom:9px;letter-spacing:.04em}
+    input[type=range]{appearance:none;width:100%;height:4px;border-radius:4px;background:linear-gradient(90deg,var(--cyan) var(--progress,0%),#24334a var(--progress,0%));cursor:pointer;display:block;margin:0}
+    input[type=range]::-webkit-slider-thumb{appearance:none;width:12px;height:12px;border:2px solid #0b1627;border-radius:50%;background:var(--cyan);box-shadow:0 0 10px rgba(98,232,255,.7)}
+    input[type=range]::-moz-range-thumb{width:9px;height:9px;border:2px solid #0b1627;border-radius:50%;background:var(--cyan)}
+    .time{font-size:12px;color:#b6c8df;font-variant-numeric:tabular-nums;white-space:nowrap;min-width:88px;text-align:center}
+    .rates{display:flex;gap:4px;border-left:1px solid var(--line);padding-left:15px}
+    .rate{background:none;border:0;color:#657b98;font-size:11px;padding:8px;cursor:pointer;border-radius:6px}
+    .rate.active{color:var(--cyan);background:rgba(98,232,255,.08)}
+    footer{display:flex;justify-content:space-between;gap:20px;padding-top:16px;font-size:9px;color:#4d6079;letter-spacing:.08em}
+    @media(min-width:1100px){.controls{margin-left:302px}}
+    @media(max-width:900px){.app{padding:20px}.mission-id{display:none}main{grid-template-columns:1fr;min-height:0}.sidebar{display:grid;grid-template-columns:1fr 1fr;order:2}.viewport{min-height:520px}.note{display:none}.stage-list{grid-template-columns:1fr 1fr;margin-top:14px}.stage-desc{min-height:0}.controls{margin-top:12px}}
+    @media(max-width:580px){.app{padding:16px 13px}.eyebrow{font-size:8px}h1{font-size:18px}.mission{font-size:9px}.mark{width:36px;height:36px}main{margin-top:17px;gap:12px}.viewport{min-height:430px}.sidebar{grid-template-columns:minmax(0,1fr)}.card{padding:17px}.speed-value{font-size:50px}.controls{gap:10px;padding:13px 11px;flex-wrap:wrap}.timeline{order:5;flex-basis:100%}.rates{margin-left:auto}.time{min-width:75px;font-size:11px}.view-top{top:15px;left:15px;right:15px}.coords{display:none}.legend{left:15px;bottom:16px}.event{font-size:10px;padding:9px 13px}footer{font-size:8px}.telemetry{grid-template-columns:repeat(4,1fr);gap:7px}.telemetry strong{font-size:16px}.node-row{grid-template-columns:22px minmax(0,1fr) 58px;gap:6px;padding:6px 4px}.node-speed{font-size:12px}}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <div class="mark" aria-hidden="true"></div>
+        <div><div class="eyebrow">Orbital Flight Visualization</div><h1>近地轨道 · 发射任务</h1></div>
+      </div>
+      <div class="mission"><span class="live"><i class="dot"></i>任务演示</span><span class="mission-id">MISSION LEO–SYA–01</span></div>
+    </header>
+    <main>
+      <aside class="sidebar">
+        <section class="card" aria-label="飞行数据">
+          <div class="label">实时速度 / VELOCITY</div>
+          <div class="speed-value"><span id="speed">0.00</span><small>km/s</small></div>
+          <div class="gauge"><div class="gauge-fill" id="gauge"></div></div>
+          <div class="gauge-ticks"><span>0</span><span>2</span><span>4</span><span>6</span><span>7.8</span></div>
+          <div class="telemetry">
+            <div><div class="label">高度</div><strong><span id="altitude">0</span><small>km</small></strong></div>
+            <div><div class="label">任务时间</div><strong><span id="met">00:00</span></strong></div>
+            <div><div class="label">目标轨道</div><strong>420<small>km</small></strong></div>
+            <div><div class="label">轨道速度</div><strong>7.66<small>km/s</small></strong></div>
+          </div>
+        </section>
+        <section class="card" aria-label="任务阶段">
+          <div class="stage-head"><div class="label">任务阶段 / 节点记录</div><span class="stage-count" id="stageCount">01 / 05</span></div>
+          <h2 class="stage-title" id="stageTitle">点火升空</h2>
+          <p class="stage-desc" id="stageDesc">火箭发动机点火，逐渐加速并穿越大气层。</p>
+          <div class="node-log" id="nodeLog" aria-live="polite"></div>
+        </section>
+        <p class="note">三亚近赤道发射 · 教学可视化模型，轨迹与比例经艺术化压缩<br>目标：高度约 420 km 的近地圆轨道</p>
+      </aside>
+      <section class="viewport" id="viewport" aria-label="火箭发射与入轨动画">
+        <canvas id="scene"></canvas>
+        <div class="view-top"><div><div class="view-title">三亚 · 近地轨道视角</div><div class="view-sub">SANYA / LOW EARTH ORBIT</div></div><div class="coords">LAT 18.3° N<br>INCLINATION 19.1°</div></div>
+        <div class="event" id="event"><b>一级分离确认</b> · 二级发动机接续工作</div>
+        <div class="legend"><span><i></i>完整航迹</span><span><i class="planned"></i>计划轨道</span></div>
+      </section>
+    </main>
+    <div class="controls">
+      <button class="play" id="play" aria-label="暂停动画"><svg id="playIcon" viewBox="0 0 16 16"><path d="M3 2h4v12H3zm6 0h4v12H9z"/></svg></button>
+      <div class="timeline"><div class="timeline-labels"><span>发射</span><span>分离</span><span>入轨</span><span>在轨</span></div><input id="seek" type="range" min="0" max="1000" value="0" aria-label="任务进度"></div>
+      <div class="time"><span id="elapsed">00:00</span> / 01:30</div>
+      <div class="rates" aria-label="播放速度"><button class="rate" data-rate="0.5">0.5×</button><button class="rate active" data-rate="1">1×</button><button class="rate" data-rate="2">2×</button></div>
+    </div>
+    <footer><span>LEO–SYA–01 / 三亚发射与轨道插入演示</span><span>完整航迹持续保留 · 拖动进度条可回看</span></footer>
+  </div>
+  <script>
+  (() => {
+    'use strict';
+    const canvas = document.getElementById('scene');
+    const ctx = canvas.getContext('2d');
+    const viewport = document.getElementById('viewport');
+    const $ = id => document.getElementById(id);
+    const TAU = Math.PI * 2;
+    const DURATION = 90;
+    // Right-hand equatorial limb: Sanya, 18.3° N / 109.5° E.
+    const START_ANGLE = -0.30;
+    const ORBIT_RADIUS = 1.48;
+    const TURN_ANGLE = 1.15;
+    const ASCENT_END = 44;
+    const ASCENT_POWER = 1.35;
+    const ORBIT_START_ANGLE = START_ANGLE - TURN_ANGLE;
+    const launch = { x: Math.cos(START_ANGLE), y: Math.sin(START_ANGLE) };
+    const control1 = { x: launch.x + .55 * launch.x, y: launch.y + .55 * launch.y };
+    const orbitEntry = { x: ORBIT_RADIUS * Math.cos(ORBIT_START_ANGLE), y: ORBIT_RADIUS * Math.sin(ORBIT_START_ANGLE) };
+    const entryTangent = { x: Math.sin(ORBIT_START_ANGLE), y: -Math.cos(ORBIT_START_ANGLE) };
+    const control2 = { x: orbitEntry.x - .85 * entryTangent.x, y: orbitEntry.y - .85 * entryTangent.y };
+    const ascentEndSpeed = 3 * .85 * ASCENT_POWER / ASCENT_END;
+    const orbitStartSlope = (ascentEndSpeed / ORBIT_RADIUS) / (TAU / (DURATION - ASCENT_END));
+    const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+    const smooth = v => { v = clamp(v); return v * v * (3 - 2 * v); };
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const stages = [
+      { end: 30, title: '三亚点火升空', desc: '火箭从三亚近赤道发射场起飞，沿连续弧线加速穿越大气层。' },
+      { end: 40, title: '一级分离', desc: '一级完成任务并脱离，火箭继续平滑转向轨道切线。' },
+      { end: 52, title: '整流罩分离', desc: '飞出稠密大气层，整流罩抛离，卫星露出。' },
+      { end: 65, title: '卫星入轨', desc: '卫星与火箭分离，二级完成最后的速度修正。' },
+      { end: 91, title: '在轨运行', desc: '卫星进入约 420 km 高的近地轨道，开始绕地飞行。' }
+    ];
+    let time = 0, playing = true, rate = 1, last = 0, w = 0, h = 0, dpr = 1;
+    let geo = { cx: 0, cy: 0, r: 100 };
+
+    function resize() {
+      const box = viewport.getBoundingClientRect();
+      w = box.width; h = box.height; dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const mobile = w < 560;
+      geo = { cx: w * (mobile ? .51 : .54), cy: h * .58, r: Math.min(w * .25, h * .25) };
+    }
+    new ResizeObserver(resize).observe(viewport);
+    resize();
+
+    function stateAt(t) {
+      let radius, angle, phase;
+      let speed;
+      if (t < 30) speed = lerp(0, 2.15, smooth(t / 30));
+      else if (t < 52) speed = lerp(2.15, 5.4, smooth((t - 30) / 22));
+      else if (t < 65) speed = lerp(5.4, 7.66, smooth((t - 52) / 13));
+      else speed = 7.66;
+      const altitude = t < 30 ? lerp(0, 180, smooth(t / 30)) : t < 52 ? lerp(180, 320, (t - 30) / 22) : t < 65 ? lerp(320, 420, (t - 52) / 13) : 420;
+      if (t < ASCENT_END) {
+        const u = Math.pow(clamp(t / ASCENT_END), ASCENT_POWER), v = 1 - u;
+        const x = v*v*v*launch.x + 3*v*v*u*control1.x + 3*v*u*u*control2.x + u*u*u*orbitEntry.x;
+        const y = v*v*v*launch.y + 3*v*v*u*control1.y + 3*v*u*u*control2.y + u*u*u*orbitEntry.y;
+        const dx = 3*v*v*(control1.x-launch.x) + 6*v*u*(control2.x-control1.x) + 3*u*u*(orbitEntry.x-control2.x);
+        const dy = 3*v*v*(control1.y-launch.y) + 6*v*u*(control2.y-control1.y) + 3*u*u*(orbitEntry.y-control2.y);
+        radius = Math.hypot(x, y); angle = Math.atan2(y, x); phase = t < 30 ? 'ascent' : 'turn';
+        const px = geo.cx + x * geo.r, py = geo.cy + y * geo.r;
+        const rot = Math.atan2(dy, dx) + Math.PI / 2;
+        return { x: px, y: py, angle, radius, speed, altitude, rot, phase };
+      } else {
+        const u = clamp((t - ASCENT_END) / (DURATION - ASCENT_END));
+        const progress = (orbitStartSlope - 1)*u*u*u + 2*(1-orbitStartSlope)*u*u + orbitStartSlope*u;
+        radius = ORBIT_RADIUS; angle = ORBIT_START_ANGLE - progress * TAU; phase = 'orbit';
+      }
+      const x = geo.cx + Math.cos(angle) * geo.r * radius;
+      const y = geo.cy + Math.sin(angle) * geo.r * radius;
+      const rot = angle;
+      return { x, y, angle, radius, speed, altitude, rot, phase };
+    }
+
+    const keyNodes = [
+      { letter: 'A', label: '点火发射', time: 0, color: '#ffb26b', offset: [14, 18], mobileOffset: [10, 14] },
+      { letter: 'B', label: '一级分离', time: 36, color: '#62e8ff', offset: [14, -12], mobileOffset: [8, -10] },
+      { letter: 'C', label: '整流罩分离', time: 45, color: '#62e8ff', offset: [-60, -44], mobileOffset: [-52, -36] },
+      { letter: 'D', label: '卫星分离', time: 59, color: '#62e8ff', offset: [-118, -12], mobileOffset: [-82, -10] },
+      { letter: 'E', label: '入轨成功', time: 65, color: '#77f0bb', offset: [-110, 18], mobileOffset: [-78, 14] },
+      { letter: 'F', label: '在轨运行', time: 75, color: '#77f0bb', offset: [14, 18], mobileOffset: [8, 14] }
+    ];
+    const recordedNodes = new Set();
+
+    function buildNodeLog() {
+      const log = $('nodeLog');
+      for (const node of keyNodes) {
+        const row = document.createElement('div');
+        row.className = 'node-row';
+        row.innerHTML = `<span class="node-letter">${node.letter}</span><div><div class="node-name">${node.label}</div><div class="node-meta">${formatClock(node.time)} · 待记录</div></div><div class="node-speed"><span>--</span><small>km/s</small></div>`;
+        log.appendChild(row);
+        node.row = row;
+        node.metaEl = row.querySelector('.node-meta');
+        node.speedEl = row.querySelector('.node-speed span');
+      }
+    }
+
+    function recordReachedNodes() {
+      for (const node of keyNodes) if (time >= node.time) recordedNodes.add(node.letter);
+    }
+
+    function updateNodeLog() {
+      for (let i = 0; i < keyNodes.length; i++) {
+        const node = keyNodes[i];
+        const recorded = recordedNodes.has(node.letter);
+        const current = time >= node.time && (i === keyNodes.length - 1 || time < keyNodes[i + 1].time);
+        node.row.classList.toggle('recorded', recorded);
+        node.row.classList.toggle('current', current);
+        if (recorded) {
+          const s = stateAt(node.time);
+          node.speedEl.textContent = s.speed.toFixed(2);
+          node.metaEl.textContent = `${formatClock(node.time)} · ${Math.round(s.altitude)} km`;
+        } else {
+          node.speedEl.textContent = '--';
+          node.metaEl.textContent = `${formatClock(node.time)} · 待记录`;
+        }
+      }
+    }
+
+    const stars = Array.from({ length: 150 }, (_, i) => ({
+      x: ((i * 73.137 + 19) % 997) / 997,
+      y: ((i * 41.731 + 71) % 991) / 991,
+      r: i % 11 === 0 ? 1.3 : i % 4 === 0 ? .8 : .45,
+      a: .18 + (i % 7) * .075
+    }));
+
+    function drawBackground() {
+      ctx.clearRect(0, 0, w, h);
+      for (const s of stars) {
+        ctx.globalAlpha = s.a; ctx.fillStyle = '#c8e4ff';
+        ctx.beginPath(); ctx.arc(s.x * w, s.y * h, s.r, 0, TAU); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function earthPath(scale = 1) {
+      ctx.beginPath(); ctx.arc(geo.cx, geo.cy, geo.r * scale, 0, TAU);
+    }
+
+    function drawEarth() {
+      const { cx, cy, r } = geo;
+      const halo = ctx.createRadialGradient(cx, cy, r * .85, cx, cy, r * 1.22);
+      halo.addColorStop(0, 'rgba(53,154,255,0)'); halo.addColorStop(.62, 'rgba(53,154,255,.09)'); halo.addColorStop(.75, 'rgba(74,177,255,.16)'); halo.addColorStop(1, 'rgba(53,154,255,0)');
+      ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(cx, cy, r * 1.22, 0, TAU); ctx.fill();
+      ctx.save(); earthPath(); ctx.clip();
+      const ocean = ctx.createRadialGradient(cx - r * .35, cy - r * .4, r * .05, cx, cy, r * 1.15);
+      ocean.addColorStop(0, '#1c5684'); ocean.addColorStop(.5, '#103a65'); ocean.addColorStop(1, '#06172f');
+      ctx.fillStyle = ocean; ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      // Stylized continental shapes, drawn in a local Earth coordinate system.
+      ctx.save(); ctx.translate(cx, cy); ctx.scale(r, r);
+      ctx.fillStyle = '#276d70';
+      const land = [
+        [[-.78,-.48],[-.58,-.72],[-.32,-.69],[-.18,-.51],[-.28,-.37],[-.15,-.24],[-.32,-.08],[-.48,-.16],[-.61,-.32]],
+        [[-.29,-.16],[-.08,-.12],[.02,.02],[-.06,.20],[-.18,.42],[-.28,.67],[-.39,.43],[-.40,.18],[-.48,.02]],
+        [[.08,-.55],[.32,-.68],[.57,-.52],[.79,-.48],[.92,-.22],[.72,-.08],[.55,-.16],[.43,.02],[.22,-.08],[.10,-.28]],
+        [[.10,-.05],[.35,-.10],[.50,.10],[.39,.38],[.22,.53],[.08,.31],[.01,.10]],
+        [[.60,.43],[.82,.39],[.94,.58],[.79,.72],[.58,.63]]
+      ];
+      for (const poly of land) {
+        ctx.beginPath(); poly.forEach(([x,y], i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y)); ctx.closePath(); ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(123,214,207,.20)'; ctx.lineWidth = .008;
+      for (let i = -3; i <= 3; i++) {
+        ctx.beginPath(); ctx.ellipse(0, 0, 1, .22 + Math.abs(i) * .19, -.25, 0, TAU); ctx.stroke();
+      }
+      ctx.restore();
+      // Cloud bands.
+      ctx.strokeStyle = 'rgba(226,245,255,.14)'; ctx.lineCap = 'round';
+      [[-.55,-.42,.38,.07],[.18,-.30,.52,.06],[.34,.40,.31,-.08],[-.20,.55,.37,.05]].forEach(([x,y,len,curve]) => {
+        ctx.lineWidth = r * .028; ctx.beginPath(); ctx.moveTo(cx + x*r, cy + y*r); ctx.quadraticCurveTo(cx+(x+len*.5)*r, cy+(y-curve)*r, cx+(x+len)*r, cy+y*r); ctx.stroke();
+      });
+      const shade = ctx.createRadialGradient(cx-r*.35,cy-r*.35,r*.1,cx,cy,r*1.15);
+      shade.addColorStop(0,'rgba(0,0,0,0)'); shade.addColorStop(.58,'rgba(0,4,15,.05)'); shade.addColorStop(1,'rgba(0,3,12,.72)');
+      ctx.fillStyle = shade; ctx.fillRect(cx-r,cy-r,r*2,r*2);
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(112,199,255,.55)'; ctx.lineWidth = 1.1; earthPath(); ctx.stroke();
+      ctx.save(); ctx.setLineDash([3, 5]); ctx.strokeStyle = 'rgba(155,204,235,.16)'; ctx.lineWidth = .8;
+      ctx.beginPath(); ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy); ctx.stroke(); ctx.restore();
+      // Launch site marker.
+      const s = stateAt(0);
+      ctx.strokeStyle = 'rgba(255,178,107,.5)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(s.x, s.y, 6, 0, TAU); ctx.stroke();
+      ctx.fillStyle = '#ffb26b'; ctx.beginPath(); ctx.arc(s.x, s.y, 2, 0, TAU); ctx.fill();
+      const labelX = Math.min(s.x + 14, w - 86), labelY = s.y - 20;
+      ctx.strokeStyle = 'rgba(255,178,107,.45)'; ctx.beginPath(); ctx.moveTo(s.x + 5, s.y - 4); ctx.lineTo(labelX - 4, labelY + 4); ctx.stroke();
+      ctx.textAlign = 'left'; ctx.fillStyle = '#ffca97'; ctx.font = '600 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText('三亚发射场', labelX, labelY);
+      ctx.fillStyle = 'rgba(170,196,224,.62)'; ctx.font = '8px Segoe UI, sans-serif';
+      ctx.fillText('18.3°N · 109.5°E', labelX, labelY + 13);
+    }
+
+    function pathPoint(t) { const s = stateAt(t); return [s.x, s.y]; }
+
+    function drawTrajectory() {
+      ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.setLineDash([3, 7]); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(84,113,142,.6)';
+      ctx.beginPath();
+      for (let t = 0; t <= DURATION; t += .35) { const [x,y] = pathPoint(t); t ? ctx.lineTo(x,y) : ctx.moveTo(x,y); }
+      ctx.stroke(); ctx.setLineDash([]);
+      if (time > .05) {
+        ctx.strokeStyle = 'rgba(98,232,255,.10)'; ctx.lineWidth = 7; ctx.beginPath();
+        for (let t = 0; t <= time; t += .15) { const [x,y] = pathPoint(t); t ? ctx.lineTo(x,y) : ctx.moveTo(x,y); }
+        ctx.stroke();
+        const grad = ctx.createLinearGradient(geo.cx-geo.r,geo.cy-geo.r,geo.cx+geo.r,geo.cy+geo.r);
+        grad.addColorStop(0, '#4d8dff'); grad.addColorStop(.55, '#62e8ff'); grad.addColorStop(1, '#a4f7ff');
+        ctx.strokeStyle = grad; ctx.lineWidth = 2; ctx.shadowColor = '#62e8ff'; ctx.shadowBlur = 10;
+        ctx.beginPath();
+        for (let t = 0; t <= time; t += .12) { const [x,y] = pathPoint(t); t ? ctx.lineTo(x,y) : ctx.moveTo(x,y); }
+        ctx.stroke(); ctx.shadowBlur = 0;
+        ctx.fillStyle = 'rgba(164,247,255,.85)';
+        for (const t of [12, 24, 36, 50, 60, 72, 84]) {
+          if (time < t) continue;
+          const [x,y] = pathPoint(t), [px,py] = pathPoint(t - .15), [nx,ny] = pathPoint(t + .15);
+          const a = Math.atan2(ny - py, nx - px);
+          ctx.save(); ctx.translate(x,y); ctx.rotate(a); ctx.beginPath();
+          ctx.moveTo(5,0); ctx.lineTo(-3,-3); ctx.lineTo(-3,3); ctx.closePath(); ctx.fill(); ctx.restore();
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawKeyNodes() {
+      const mobile = w < 560;
+      for (const node of keyNodes) {
+        const s = stateAt(node.time);
+        const recorded = recordedNodes.has(node.letter);
+        const active = time >= node.time && time < node.time + 2.5;
+        ctx.save();
+        ctx.globalAlpha = recorded ? 1 : .38;
+        if (active) {
+          const p = clamp((time - node.time) / 2.5);
+          ctx.strokeStyle = node.color; ctx.globalAlpha = (1 - p) * .7; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.arc(s.x, s.y, 8 + p * 12, 0, TAU); ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+        ctx.fillStyle = recorded ? node.color : '#0b1627'; ctx.strokeStyle = node.color; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(s.x, s.y, mobile ? 6 : 7, 0, TAU); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = recorded ? '#07111f' : node.color; ctx.font = '700 8px Segoe UI, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(node.letter, s.x, s.y + .5);
+        if (recorded) {
+          const offset = mobile ? node.mobileOffset : node.offset;
+          const title = `${node.letter}  ${node.label}`;
+          const detail = `${s.speed.toFixed(2)} km/s · ${Math.round(s.altitude)} km`;
+          ctx.font = '600 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+          const titleWidth = ctx.measureText(title).width;
+          ctx.font = '8px Segoe UI, sans-serif';
+          const detailWidth = ctx.measureText(detail).width;
+          const boxW = Math.max(titleWidth, detailWidth) + 18, boxH = 35;
+          const lx = clamp(s.x + offset[0], 8, w - boxW - 8);
+          const ly = clamp(s.y + offset[1], 52, h - boxH - 42);
+          ctx.strokeStyle = node.color; ctx.globalAlpha = .45; ctx.lineWidth = .8;
+          ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(lx + (offset[0] < 0 ? boxW : 0), ly + boxH / 2); ctx.stroke();
+          ctx.globalAlpha = .94; ctx.fillStyle = 'rgba(7,19,34,.9)'; ctx.strokeStyle = node.color; ctx.lineWidth = .8;
+          ctx.beginPath(); ctx.roundRect(lx, ly, boxW, boxH, 6); ctx.fill(); ctx.stroke();
+          ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = node.color;
+          ctx.font = '600 10px "PingFang SC", "Microsoft YaHei", sans-serif'; ctx.fillText(title, lx + 9, ly + 14);
+          ctx.fillStyle = 'rgba(205,224,244,.78)'; ctx.font = '8px Segoe UI, sans-serif'; ctx.fillText(detail, lx + 9, ly + 27);
+        }
+        ctx.restore();
+      }
+      ctx.textBaseline = 'alphabetic';
+    }
+
+    function drawRocket(s, scale = 1) {
+      ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.rot); ctx.scale(scale, scale);
+      const flame = time < 64 ? 12 + Math.sin(time * 29) * 4 : 0;
+      if (flame) {
+        const f = ctx.createLinearGradient(0, 13, 0, 13 + flame * 2.1);
+        f.addColorStop(0, 'rgba(255,248,205,.95)'); f.addColorStop(.3, 'rgba(98,232,255,.9)'); f.addColorStop(1, 'rgba(77,141,255,0)');
+        ctx.fillStyle = f; ctx.beginPath(); ctx.moveTo(-4,13); ctx.quadraticCurveTo(-6,20,0,13+flame*2.1); ctx.quadraticCurveTo(6,20,4,13); ctx.fill();
+      }
+      ctx.fillStyle = '#dce8f5'; ctx.beginPath(); ctx.moveTo(0,-20); ctx.quadraticCurveTo(5,-14,5,-6); ctx.lineTo(5,12); ctx.lineTo(-5,12); ctx.lineTo(-5,-6); ctx.quadraticCurveTo(-5,-14,0,-20); ctx.fill();
+      ctx.fillStyle = '#5f7894'; ctx.fillRect(-5,-5,10,5);
+      ctx.fillStyle = '#62e8ff'; ctx.beginPath(); ctx.arc(0,-10,2.2,0,TAU); ctx.fill();
+      ctx.fillStyle = '#7890a9'; ctx.fillRect(-6,8,3,7); ctx.fillRect(3,8,3,7);
+      ctx.fillStyle = '#ff8b62'; ctx.fillRect(-4,12,8,2);
+      ctx.restore();
+    }
+
+    function drawSatellite(s) {
+      ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.rot + .25); ctx.scale(.85,.85);
+      ctx.shadowColor = '#62e8ff'; ctx.shadowBlur = 9;
+      ctx.fillStyle = '#dcecff'; ctx.fillRect(-5,-7,10,14);
+      ctx.fillStyle = '#356cc4'; ctx.fillRect(-19,-6,13,12); ctx.fillRect(6,-6,13,12);
+      ctx.strokeStyle = '#75b8ff'; ctx.lineWidth = .7;
+      for (let i = -17; i < -6; i += 4) { ctx.beginPath(); ctx.moveTo(i,-6); ctx.lineTo(i,6); ctx.stroke(); }
+      for (let i = 8; i < 19; i += 4) { ctx.beginPath(); ctx.moveTo(i,-6); ctx.lineTo(i,6); ctx.stroke(); }
+      ctx.strokeStyle = '#dcecff'; ctx.beginPath(); ctx.moveTo(0,-7); ctx.lineTo(0,-13); ctx.stroke();
+      ctx.fillStyle = '#ffb26b'; ctx.beginPath(); ctx.arc(0,-13,2,0,TAU); ctx.fill();
+      ctx.restore();
+    }
+
+    function drawDebris(t, s) {
+      if (t < 36 || t > 49) return;
+      const u = clamp((t - 36) / 13);
+      ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.rot); ctx.translate(-u*20, u*34); ctx.rotate(u*1.8);
+      ctx.globalAlpha = 1-u; ctx.fillStyle = '#91a5ba'; ctx.fillRect(-4,-10,8,20);
+      ctx.fillStyle = '#ff9c66'; ctx.fillRect(-3,10,6,3);
+      ctx.restore();
+      if (t > 45 && t < 53) {
+        const f = clamp((t-45)/8);
+        ctx.save(); ctx.translate(s.x,s.y); ctx.rotate(s.rot); ctx.globalAlpha=1-f;
+        ctx.fillStyle='#c7d8e9'; ctx.beginPath(); ctx.moveTo(-f*24,-4);ctx.lineTo(-f*10,-8);ctx.lineTo(-f*10,8);ctx.closePath();ctx.fill();
+        ctx.beginPath(); ctx.moveTo(f*24,-4);ctx.lineTo(f*10,-8);ctx.lineTo(f*10,8);ctx.closePath();ctx.fill();ctx.restore();
+      }
+    }
+
+    function drawVehicle(s) {
+      if (time >= 59) {
+        const spent = { x: s.x - Math.sin(s.angle)*24, y: s.y + Math.cos(s.angle)*24, rot: s.rot };
+        ctx.save(); ctx.globalAlpha = .55; drawRocket(spent, .72); ctx.restore();
+        drawSatellite(s);
+      } else {
+        drawRocket(s, time < 36 ? 1 : .82);
+        drawDebris(time, s);
+      }
+      if (time < 30) {
+        ctx.save(); ctx.translate(s.x,s.y); ctx.rotate(START_ANGLE);
+        ctx.globalAlpha=.28;ctx.fillStyle='#c6d9ea';
+        for(let i=0;i<5;i++){const a=i*1.7+time*.5;ctx.beginPath();ctx.arc(Math.cos(a)*(12+i*5),Math.sin(a)*(12+i*5),3+i,0,TAU);ctx.fill();}
+        ctx.restore();
+      }
+    }
+
+    function drawOrbitInfo() {
+      if (time < 55) return;
+      const a = stateAt(time);
+      ctx.save(); ctx.globalAlpha = smooth((time-55)/8) * .65;
+      ctx.fillStyle = '#91a8c3'; ctx.font = '10px Segoe UI, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('LEO · 420 km', geo.cx, geo.cy + geo.r * 1.48 + 20);
+      ctx.restore();
+    }
+
+    function formatClock(seconds) {
+      const m = Math.floor(seconds / 60), s = Math.floor(seconds % 60);
+      return String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
+    }
+
+    function updateUI(s) {
+      $('speed').textContent = s.speed.toFixed(2);
+      $('altitude').textContent = Math.round(s.altitude);
+      $('met').textContent = formatClock(time);
+      $('elapsed').textContent = formatClock(time);
+      $('gauge').style.width = clamp(s.speed / 7.8) * 100 + '%';
+      $('seek').value = Math.round(time / DURATION * 1000);
+      $('seek').style.setProperty('--progress', time / DURATION * 100 + '%');
+      let index = stages.findIndex(st => time < st.end);
+      const st = stages[index];
+      $('stageCount').textContent = '0' + (index+1) + ' / 05 · ' + recordedNodes.size + '/' + keyNodes.length;
+      $('stageTitle').textContent = st.title; $('stageDesc').textContent = st.desc;
+      updateNodeLog();
+      let message = '', show = false;
+      if (time >= 36 && time < 41) { message = '<b>一级分离确认</b> · 二级发动机接续工作'; show = true; }
+      else if (time >= 45 && time < 50) { message = '<b>整流罩分离</b> · 卫星载荷已暴露'; show = true; }
+      else if (time >= 59 && time < 65) { message = '<b>卫星分离成功</b> · 即将进入目标轨道'; show = true; }
+      else if (time >= 65 && time < 71) { message = '<b>入轨成功</b> · 欢迎来到近地轨道'; show = true; }
+      $('event').innerHTML = message; $('event').classList.toggle('show', show);
+    }
+
+    function render() {
+      const s = stateAt(time);
+      recordReachedNodes();
+      drawBackground(); drawEarth(); drawTrajectory(); drawOrbitInfo(); drawVehicle(s); drawKeyNodes(); updateUI(s);
+    }
+
+    function frame(now) {
+      const dt = last ? Math.min((now-last)/1000, .1) : 0; last = now;
+      if (playing) {
+        time += dt * rate;
+        if (time >= DURATION) { time = DURATION; playing = false; syncPlay(); }
+      }
+      render(); requestAnimationFrame(frame);
+    }
+
+    function syncPlay() {
+      $('play').setAttribute('aria-label', playing ? '暂停动画' : time >= DURATION ? '重新播放' : '播放动画');
+      $('playIcon').innerHTML = playing ? '<path d="M3 2h4v12H3zm6 0h4v12H9z"/>' : '<path d="M4 2l10 6-10 6z"/>';
+    }
+    $('play').addEventListener('click', () => {
+      if (time >= DURATION) { time = 0; recordedNodes.clear(); }
+      playing = !playing; syncPlay();
+    });
+    $('seek').addEventListener('input', e => { time = Number(e.target.value)/1000*DURATION; if(time < DURATION) playing = false; syncPlay(); render(); });
+    document.querySelectorAll('.rate').forEach(btn => btn.addEventListener('click', () => {
+      rate = Number(btn.dataset.rate);
+      document.querySelectorAll('.rate').forEach(b => b.classList.toggle('active', b === btn));
+    }));
+    document.addEventListener('keydown', e => {
+      if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); $('play').click(); }
+    });
+    buildNodeLog(); syncPlay(); render(); requestAnimationFrame(frame);
+  })();
+  </script>
+</body>
+</html>
